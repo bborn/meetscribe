@@ -10,6 +10,10 @@
 # Configuration (env vars or ~/.config/meetscribe/config):
 #   MEETSCRIBE_OUTDIR          output root (default: ~/Desktop/meet-recordings)
 #   MEETSCRIBE_SCCAP_APP       path to sccap.app (default: ~/Applications/sccap.app)
+#   MEETSCRIBE_MIC             preferred input device to pin for your mic (name or
+#                              UID). Stops capture binding to a silent virtual
+#                              device. Run `sccap --list-mics` to see options.
+#                              Default: the system default input.
 #   MEETSCRIBE_TRANSCRIBER     whisper-cpp | openai-whisper   (auto-detected)
 #   MEETSCRIBE_WHISPER_MODEL   model file/name (whisper-cpp: path to .bin;
 #                              openai-whisper: model name like "base.en")
@@ -25,6 +29,7 @@ export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin"
 
 OUTDIR="${MEETSCRIBE_OUTDIR:-$HOME/Desktop/meet-recordings}"
 SCCAP_APP="${MEETSCRIBE_SCCAP_APP:-$HOME/Applications/sccap.app}"
+SCCAP_BIN="$SCCAP_APP/Contents/MacOS/sccap"
 STATE="$HOME/.local/state/meetscribe"
 mkdir -p "$OUTDIR" "$STATE"
 
@@ -32,6 +37,28 @@ mkdir -p "$OUTDIR" "$STATE"
 
 notify(){ osascript -e "display notification \"$2\" with title \"MeetScribe\" subtitle \"$1\"" >/dev/null 2>&1; }
 is_running(){ [[ -f "$STATE/pid" ]] && kill -0 "$(cat "$STATE/pid" 2>/dev/null)" 2>/dev/null; }
+
+# Resolve MEETSCRIBE_MIC (a device name or UID) to a device UID via `sccap --list-mics`.
+# Echoes "-" (meaning "use the system default input") if unset or unresolvable.
+detect_mic_uid(){
+  [[ -n "${MEETSCRIBE_MIC:-}" && -x "$SCCAP_BIN" ]] || { echo "-"; return; }
+  local list; list="$("$SCCAP_BIN" --list-mics 2>/dev/null)"
+  [[ -n "$list" ]] || { echo "-"; return; }
+  local uid
+  uid="$(printf '%s\n' "$list" | awk -F'\t' -v w="$MEETSCRIBE_MIC" '$1==w{print $1; exit}')"          # exact UID
+  [[ -z "$uid" ]] && uid="$(printf '%s\n' "$list" | awk -F'\t' -v w="${MEETSCRIBE_MIC:l}" 'index(tolower($2), w){print $1; exit}')"  # name substring
+  echo "${uid:--}"
+}
+
+# Did the mic actually capture audio this session? me.wav is just a 44-byte header
+# when the mic stream delivered no buffers (e.g. a silent virtual device was the
+# system default input). Returns 0 when there's real audio.
+mic_has_audio(){  # $1 dir
+  local me="$1/audio/me.wav"
+  [[ -f "$me" ]] || return 1
+  local sz; sz="$(stat -f%z "$me" 2>/dev/null || echo 0)"
+  [[ "$sz" -gt 16000 ]]   # ~0.5s of 16-bit audio; an empty track is 44 bytes
+}
 
 detect_transcriber(){
   [[ -n "${MEETSCRIBE_TRANSCRIBER:-}" ]] && { echo "$MEETSCRIBE_TRANSCRIBER"; return; }
@@ -119,15 +146,16 @@ clean_transcript(){
 }
 
 combine_audio(){
-  local dir="$1" a="$1/audio/them.wav" m="$1/audio/me.wav"
-  if [[ -s "$a" && -s "$m" ]]; then
+  local dir="$1" mic_ok="${2:-1}" a="$1/audio/them.wav" m="$1/audio/me.wav"
+  if [[ -s "$a" ]] && mic_has_audio "$dir"; then
     ffmpeg -y -hide_banner -loglevel error -i "$a" -i "$m" \
       -filter_complex "[0:a]aresample=48000[x];[1:a]aresample=48000[y];[x][y]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95" \
       -c:a aac -b:a 160k "$dir/audio.m4a"
   elif [[ -s "$a" ]]; then ffmpeg -y -hide_banner -loglevel error -i "$a" -c:a aac -b:a 160k "$dir/audio.m4a"
-  elif [[ -s "$m" ]]; then ffmpeg -y -hide_banner -loglevel error -i "$m" -c:a aac -b:a 160k "$dir/audio.m4a"
+  elif mic_has_audio "$dir"; then ffmpeg -y -hide_banner -loglevel error -i "$m" -c:a aac -b:a 160k "$dir/audio.m4a"
   fi
-  [[ -f "$dir/audio.m4a" ]] && rm -rf "$dir/audio"
+  # Keep the raw per-track WAVs when the mic failed, so the lost-audio case stays debuggable.
+  [[ -f "$dir/audio.m4a" && "$mic_ok" -eq 1 ]] && rm -rf "$dir/audio"
 }
 
 # Folder name: "MM-DD-YY-<slug>" generated from the transcript by the LLM.
@@ -161,7 +189,11 @@ cmd_start(){
   pkill -f "sccap.app/Contents/MacOS/sccap" 2>/dev/null    # clear any stale capture
   local dir="$OUTDIR/Meeting $(date '+%Y-%m-%d %I.%M%p')"; mkdir -p "$dir/audio"
   local pidfile="$dir/audio/sccap.pid"; rm -f "$pidfile"
-  open -a "$SCCAP_APP" --args "$dir/audio" "$pidfile"
+  local micuid; micuid="$(detect_mic_uid)"
+  if [[ -n "${MEETSCRIBE_MIC:-}" && "$micuid" == "-" ]]; then
+    echo "meetscribe: configured mic '$MEETSCRIBE_MIC' not found (see '$SCCAP_BIN --list-mics'); using system default input." >&2
+  fi
+  open -a "$SCCAP_APP" --args "$dir/audio" "$pidfile" "$micuid"
   local pid=""
   for i in {1..60}; do [[ -s "$pidfile" ]] && { pid="$(cat "$pidfile")"; break; }; sleep 0.1; done
   if [[ -z "$pid" ]]; then
@@ -188,8 +220,18 @@ cmd_stop(){
   [[ -z "$dir" || ! -d "$dir" ]] && { echo "not recording"; exit 0; }
   notify "⏳ Transcribing" "Processing the recording…"
   build_transcript "$dir"
+  local mic_ok=1; mic_has_audio "$dir" || mic_ok=0
+  [[ $mic_ok -eq 0 ]] && cp "$dir/transcript.txt" "$dir/transcript.raw.txt" 2>/dev/null  # keep pre-clean copy
   clean_transcript "$dir"
-  combine_audio "$dir"
+  combine_audio "$dir" "$mic_ok"
+  if [[ $mic_ok -eq 0 ]]; then
+    notify "⚠️ No mic audio" "Your voice wasn't captured this session. Raw audio kept in the folder."
+    echo "WARNING: the microphone track was empty — your audio was NOT captured this session."
+    echo "  Raw tracks preserved in: $dir/audio/"
+    echo "  Fix: grant Microphone to sccap (System Settings → Privacy), and pin your mic via"
+    echo "  MEETSCRIBE_MIC so capture can't bind a silent virtual device. List inputs:"
+    echo "    $SCCAP_BIN --list-mics"
+  fi
   dir="$(title_folder "$dir")"
   notify "✅ Saved" "$(basename "$dir")"
   echo "saved -> $dir"
@@ -214,10 +256,12 @@ cmd_status(){
     echo "dir: $(cat "$STATE/dir" 2>/dev/null)"
     echo "transcriber: $(detect_transcriber 2>/dev/null || echo none)"
     echo "llm: $(detect_llm)"
+    echo "mic: ${MEETSCRIBE_MIC:-system default}"
   else
     echo "IDLE"
     echo "transcriber: $(detect_transcriber 2>/dev/null || echo none)"
     echo "llm: $(detect_llm)"
+    echo "mic: ${MEETSCRIBE_MIC:-system default}"
   fi
 }
 
