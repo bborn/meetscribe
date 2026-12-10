@@ -39,7 +39,13 @@ case "$1" in
     echo "-----"
     echo "--New brief… | bash='$SELF' param1=new terminal=false refresh=true"
     (( $#briefs )) && echo "--Open briefs folder | bash=open param1=\"$BRIEFS\" terminal=false"
-    recording || echo "🎭  Practice call | bash='$SELF' param1=practice terminal=false refresh=true"
+    if ! recording; then
+      echo "🎭  Practice call"
+      echo "--No brief | bash='$SELF' param1=practice terminal=false refresh=true"
+      for brief in ${briefs[1,8]}; do
+        echo "--${brief:t:r} | bash='$SELF' param1=practice param2=\"$brief\" terminal=false refresh=true"
+      done
+    fi
     ;;
   start)
     mkdir -p "$STATE"
@@ -56,7 +62,12 @@ case "$1" in
     # Never over a live recording: the pretend prospect would talk into a real call.
     recording && { echo "already recording; stop that first"; exit 1; }
     "$SELF" start "$2" || exit 1
-    nohup python3 "$ROOT/practice.py" >> "$STATE/practice.log" 2>&1 &
+    # Marks the recording, so nobody later takes it for a real call.
+    print -r -- "Practice call with a pretend prospect. No real person was on the other end." \
+      > "$(<"$STATE/${PREFIX}dir")/PRACTICE.txt"
+    args=()
+    [[ -n "$2" ]] && args=(--brief "$2")
+    nohup python3 "$ROOT/practice.py" $args >> "$STATE/practice.log" 2>&1 &
     ;;
   new)
     name="$2"

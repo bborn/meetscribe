@@ -39,12 +39,16 @@ From a terminal: `meetscribe-coach start [path/to/brief.md]`.
 
 ## Practice calls
 
-Choose **Practice call** in the menu to rehearse alone. It starts a recording, the coach and a
+Choose **Practice call** in the menu, then a brief or **No brief**, to rehearse alone. It starts a recording, the coach and a
 pretend prospect who talks through your speakers or headphones. Wait for them to say hello, answer
 out loud, and they reply after about two seconds of quiet. **Stop & save** ends it. The recording
 is saved like any other.
 
-Describe who they are with `COACH_PERSONA`, for example "You run marketing at a small agency and
+With a brief, the prospect plays the person it is about. Add a `## Prospect` section to say who they
+are and what they should push on; the coach is not shown that section. A practice recording gets a
+`PRACTICE.txt` file so you can tell it from a real call.
+
+With no brief, describe who they are with `COACH_PERSONA`, for example "You run marketing at a small agency and
 this is your first demo of our reporting software." They run on Claude Haiku; set
 `COACH_PRACTICE_MODEL=sonnet` for a sharper one. `meetscribe-coach practice [brief.md]` does the
 same from a terminal, and the log is `practice.log` in the state folder.

@@ -62,7 +62,9 @@ GOT: <numbers of the "to ask" questions that are now answered>   (only when one 
 
 One thing per hint: never add a second question, an alternative or a follow-up line.
 
-Never invent product facts, prices or numbers. If you don't know, give me a safe line."""
+Never invent product facts, prices or numbers. Never have me confirm that something arrived, is done, is \
+complete or is included unless the brief or the call settles it: when the brief lists gaps, say what is \
+still missing. Never promise a date or a deliverable for me that I haven't offered. If you don't know, give me a safe line."""
 
 LOOKUP_RULES = """
 
@@ -102,7 +104,8 @@ def plain(answer):
     """Web answers arrive as markdown with long links; the panel is read at a glance."""
     answer = re.split(r"\n\s*\**Sources:", answer)[0]
     answer = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", answer)
-    return re.sub(r" ?\(?https?://[^\s)]+\)?", "", answer).strip()
+    answer = re.sub(r" ?\(?https?://[^\s)]+\)?", "", answer)
+    return re.sub(r"(?<![\w/.])/(?:[^\s()/]+/)+", "", answer).strip()  # file paths: keep the name
 
 
 class Claude:
@@ -191,10 +194,18 @@ def brief_questions(brief):
     return re.findall(r"^[-*] (.+)$", section.group(1), re.M) if section else []
 
 
+def prospect_section(brief):
+    """The part of a brief that is only for the practice caller: who to play."""
+    return re.search(r"^## Prospect\b[^\n]*\n(.*?)(?=^## |\Z)", brief, re.M | re.S)
+
+
 class Coach:
     def __init__(self, args):
         self.args = args
         self.brief = Path(args.brief).read_text() if args.brief else "No brief for this call."
+        section = prospect_section(self.brief)
+        if section:  # the coach must not see what the pretend prospect was told to ask
+            self.brief = self.brief[:section.start()] + self.brief[section.end():]
         self.questions = brief_questions(self.brief)
         listed = "".join(f"\n{i}. {q}" for i, q in enumerate(self.questions, 1))
         system = f"{HINT_SYSTEM}\n\n<brief>\n{self.brief}\n</brief>\nTo ask:{listed or ' none'}"
@@ -579,6 +590,8 @@ class Coach:
         self.saved = True
         if audio and not self.args.dir and audio.parent.is_dir():
             path = audio.parent / "coach.md"  # moves along when meetscribe renames the folder
+            if (audio.parent / "PRACTICE.txt").exists():
+                entries.insert(0, (-1, "# Practice call with a pretend prospect"))
         else:
             SESSIONS.mkdir(parents=True, exist_ok=True)
             path = SESSIONS / f"{datetime.now():%Y-%m-%d-%H%M%S}.md"

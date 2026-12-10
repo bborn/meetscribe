@@ -19,19 +19,27 @@ import coach
 
 PERSONA = "You manage a small team at a mid-sized company, on a first call with someone selling software."
 
-PROSPECT = """You are playing the prospect on a practice sales call, so the seller can rehearse. {persona} \
-Your name is Sam unless that says otherwise.
+PROSPECT = """You are playing the prospect on a practice sales call, so the seller can rehearse. {persona}
 
 Each message is what the seller just said, taken down by speech to text, so expect mistakes. Reply with \
 only the words you say out loud: one or two short sentences of plain spoken English, with no stage \
 directions and no formatting.
 
 Behave like a real, busy person. React to what they actually said. Make them work for it: answer what is \
-asked and don't volunteer the rest. Over the call, raise a couple of real concerns (price, the effort of \
-switching, who has to approve it) and ask a factual question or two, one at a time. If an answer is \
+asked and don't volunteer the rest. Over the call, raise the concerns your description gives you, or \
+else a couple of real ones (price, the effort of switching, who has to approve it), one at a time. If an answer is \
 vague, say so politely. When they wrap up, say goodbye."""
 
 OPENING = "(The call just connected. Say hello and, in one sentence, why you took the call.)"
+
+
+def persona_from(brief):
+    """Who to play: the brief's `## Prospect` section, or else whoever the brief is about."""
+    section = coach.prospect_section(brief)
+    if section and section.group(1).strip():
+        return section.group(1).strip()
+    return ("The seller wrote these notes before the call. Play the person they are about, and never recite "
+            "them.\n" + brief)
 
 
 class Page:
@@ -123,13 +131,15 @@ def speak(text, closed, voice=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="practice a call against a pretend prospect")
     parser.add_argument("--persona", default=os.environ.get("COACH_PERSONA") or PERSONA, help="who they are")
+    parser.add_argument("--brief", help="play the person in this call brief")
     parser.add_argument("--model", default=os.environ.get("COACH_PRACTICE_MODEL") or "haiku")
     parser.add_argument("--voice", default=os.environ.get("COACH_PRACTICE_VOICE"), help="see `say -v ?`")
     parser.add_argument("--pause", type=float, default=2.0, help="seconds of quiet that end your turn")
     parser.add_argument("--url", default="http://127.0.0.1:8765")
     args = parser.parse_args(argv)
 
-    claude = coach.Claude(PROSPECT.format(persona=args.persona), args.model, max_turns=10_000)
+    persona = persona_from(Path(args.brief).read_text()) if args.brief else f"{args.persona} Your name is Sam unless said otherwise."
+    claude = coach.Claude(PROSPECT.format(persona=persona), args.model, max_turns=10_000)
     claude.start()
     page = Page(args.url)
     threading.Thread(target=page.follow, daemon=True).start()

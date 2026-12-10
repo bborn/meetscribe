@@ -1,11 +1,12 @@
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from practice import Page  # noqa: E402
+from practice import Page, persona_from  # noqa: E402
 from coach import Coach, brief_questions, lookup_flags, parse_hint, plain, strip_echo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,6 +93,23 @@ class PracticeTest(unittest.TestCase):
         self.assertEqual(page.my_turn(set(), said, 2), "")
 
 
+class BriefTest(unittest.TestCase):
+    brief = "# Acme\n\n## Ask\n- A?\n\n## Prospect\nYou are Alex and you doubt it.\n\n## Facts\n- c\n"
+
+    def test_the_prospect_section_is_for_the_prospect_only(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".md") as file:
+            file.write(self.brief)
+            file.flush()
+            c = Coach(SimpleNamespace(brief=file.name, no_research=True, model="sonnet", docs=None))
+        self.assertNotIn("Alex", c.brief)
+        self.assertIn("## Facts", c.brief)
+        self.assertEqual(c.questions, ["A?"])
+        self.assertEqual(persona_from(self.brief), "You are Alex and you doubt it.")
+
+    def test_without_one_the_whole_brief_describes_them(self):
+        self.assertIn("# Acme", persona_from("# Acme\n\n## Facts\n- c\n"))
+
+
 class HintTest(unittest.TestCase):
     def test_parse(self):
         hint = parse_hint("SAY: Ask **who signs off**\n- Budget owner\nGOT: 1, 3")
@@ -120,6 +138,7 @@ class HintTest(unittest.TestCase):
         self.assertEqual(plain("- $49 a seat ([pricing](https://example.com/p))\n\nSources:\n- https://example.com"),
                          "- $49 a seat (pricing)")
         self.assertEqual(plain("- Yes, see https://example.com/help"), "- Yes, see")
+        self.assertEqual(plain("- Yes (/home/me/help/reports.md), 24/7"), "- Yes (reports.md), 24/7")
 
 
 if __name__ == "__main__":
