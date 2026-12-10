@@ -3,6 +3,7 @@
 #   menubar.sh menu            print the SwiftBar lines
 #   menubar.sh start [brief]   start recording (if needed) and the coach
 #   menubar.sh new [name]      create a brief and open it
+#   menubar.sh practice [brief] rehearse against a pretend prospect who talks back
 #   menubar.sh quit            quit the coach; the recording carries on
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:/usr/bin:/bin:/usr/sbin"
 ROOT="${0:A:h}"
@@ -38,6 +39,7 @@ case "$1" in
     echo "-----"
     echo "--New brief… | bash='$SELF' param1=new terminal=false refresh=true"
     (( $#briefs )) && echo "--Open briefs folder | bash=open param1=\"$BRIEFS\" terminal=false"
+    recording || echo "🎭  Practice call | bash='$SELF' param1=practice terminal=false refresh=true"
     ;;
   start)
     mkdir -p "$STATE"
@@ -49,6 +51,12 @@ case "$1" in
     [[ -n "$COACH_ARGS" ]] && args+=(${=COACH_ARGS})
     nohup "$ROOT/coach" $args >> "$STATE/coach.log" 2>&1 &
     echo $! > "$STATE/coach_pid"
+    ;;
+  practice)
+    # Never over a live recording: the pretend prospect would talk into a real call.
+    recording && { echo "already recording; stop that first"; exit 1; }
+    "$SELF" start "$2" || exit 1
+    nohup python3 "$ROOT/practice.py" >> "$STATE/practice.log" 2>&1 &
     ;;
   new)
     name="$2"
@@ -65,5 +73,5 @@ case "$1" in
     coaching && kill "$(<"$STATE/coach_pid")"
     rm -f "$STATE/coach_pid"
     ;;
-  *) echo "usage: menubar.sh {menu|start [brief]|new [name]|quit}"; exit 1 ;;
+  *) echo "usage: menubar.sh {menu|start [brief]|practice [brief]|new [name]|quit}"; exit 1 ;;
 esac

@@ -37,6 +37,18 @@ already recording, choose **Turn on coach**. Drag the page to a screen you aren'
 
 From a terminal: `meetscribe-coach start [path/to/brief.md]`.
 
+## Practice calls
+
+Choose **Practice call** in the menu to rehearse alone. It starts a recording, the coach and a
+pretend prospect who talks through your speakers or headphones. Wait for them to say hello, answer
+out loud, and they reply after about two seconds of quiet. **Stop & save** ends it. The recording
+is saved like any other.
+
+Describe who they are with `COACH_PERSONA`, for example "You run marketing at a small agency and
+this is your first demo of our reporting software." They run on Claude Haiku; set
+`COACH_PRACTICE_MODEL=sonnet` for a sharper one. `meetscribe-coach practice [brief.md]` does the
+same from a terminal, and the log is `practice.log` in the state folder.
+
 ## Briefs
 
 A brief is a short Markdown file about one call. The coach reads it when it starts.
@@ -59,6 +71,8 @@ Add any of these to `~/.config/meetscribe/config`:
 
 | Variable | Default | What it does |
 |---|---|---|
+| `COACH_PERSONA` | a generic manager | Who the practice prospect is |
+| `COACH_PRACTICE_MODEL`, `COACH_PRACTICE_VOICE` | `haiku`, system voice | Their model and `say` voice |
 | `COACH_DOCS` | none | A folder the coach may search, e.g. your help articles |
 | `COACH_BRIEFS` | `<recordings folder>/briefs` | Where briefs live |
 | `COACH_ARGS` | none | Extra flags: `--screen 2`, `--no-screen`, `--no-research`, `--model NAME` |

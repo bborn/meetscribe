@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from practice import Page  # noqa: E402
 from coach import Coach, brief_questions, lookup_flags, parse_hint, plain, strip_echo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,6 +62,34 @@ class EchoTest(unittest.TestCase):
 
     def test_short_replies_survive(self):
         self.assertEqual(strip_echo("Instagram stats", self.heard), "Instagram stats")
+
+
+class PracticeTest(unittest.TestCase):
+    def page(self, lines, speaking=()):
+        page = Page("http://unused")
+        page.update({"status": "listening", "speaking": list(speaking), "lines": [], "mine": lines})
+        page.changed -= 3  # quiet for three seconds
+        return page
+
+    def test_my_turn_ends_with_quiet_and_is_answered_once(self):
+        page, used = self.page([{"start": 4, "text": "We can set that up for you"}]), set()
+        self.assertEqual(page.my_turn(used, "Hi there", 2), "We can set that up for you")
+        self.assertEqual(page.my_turn(used, "Hi there", 2), "")
+
+    def test_waits_while_i_am_still_talking(self):
+        page = self.page([{"start": 4, "text": "So the thing is"}], speaking=["me"])
+        self.assertEqual(page.my_turn(set(), "Hi there", 2), "")
+
+    def test_a_removed_echo_is_forgotten(self):
+        page = self.page([{"start": 0, "text": "a badly heard echo of their words"}])
+        page.update({"status": "listening", "speaking": [], "lines": [], "mine": []})
+        page.changed -= 3
+        self.assertEqual(page.my_turn(set(), "Hi there", 2), "")
+
+    def test_the_prospect_does_not_answer_their_own_echo(self):
+        said = "Honestly the last tool was far too expensive."
+        page = self.page([{"start": 0, "text": "honestly the last tool was far too expensive"}])
+        self.assertEqual(page.my_turn(set(), said, 2), "")
 
 
 class HintTest(unittest.TestCase):

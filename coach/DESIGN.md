@@ -45,6 +45,17 @@ VAD silence 0.5 s + transcription 0.1 s + first words from Claude 0.5 to 1.2 s =
 - A "now" button (space bar) forces one, including the sentences still being spoken.
 - The notes record why each hint was asked for and how long it took.
 
+## What makes a hint worth showing
+
+It has to add something I would not have said myself. Handing the other person's words back as a
+question is ruled out, and so is a stock discovery question; the reply is `NOOP` then.
+
+## Practice calls
+
+`practice.py` is a second Claude session playing the prospect. It speaks with `say` and `afplay`,
+so the recorder captures it as the other side, and it reads my words from the coach's page, so
+there is one transcription. My turn ends after two seconds of quiet.
+
 ## Before and after the call
 
 - A brief holds who the call is with, the goal, questions to get answered and facts. See
