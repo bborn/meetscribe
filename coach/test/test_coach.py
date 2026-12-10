@@ -23,7 +23,7 @@ def said(who, text, start=0, final=True):
 class TriggerTest(unittest.TestCase):
     def test_mic_alone_asks_for_hints(self):
         c = coach()
-        c.heard(said("me", "It feels a little chaotic"))
+        c.heard(said("me", "Our reports take far too long"))
         self.assertTrue(c.pending)
         self.assertEqual(c.why, "mic")
         self.assertEqual(c.state()["lines"][0]["who"], "mic")
