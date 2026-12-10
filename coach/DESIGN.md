@@ -36,11 +36,14 @@ VAD silence 0.5 s + transcription 0.1 s + first words from Claude 0.5 to 1.2 s =
 ## When a hint is asked for
 
 - After a final "them" utterance of three words or more, or any question.
+- Until one such utterance arrives, the other person may be in the room: mic utterances count the
+  same way and are sent as `mic` lines for Claude to attribute.
 - Every 20 s while they talk without pausing (text is split at a pause about every 14 s).
 - Never while one is already in flight; newer speech is batched into the next request.
 - At least 6 s between visible hints unless they asked a question.
 - `NOOP` changes nothing on screen.
-- A "now" button (space bar) forces one.
+- A "now" button (space bar) forces one, including the sentences still being spoken.
+- The notes record why each hint was asked for and how long it took.
 
 ## Before and after the call
 

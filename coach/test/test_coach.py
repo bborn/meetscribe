@@ -2,9 +2,51 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from coach import brief_questions, lookup_flags, parse_hint, plain, strip_echo  # noqa: E402
+from coach import Coach, brief_questions, lookup_flags, parse_hint, plain, strip_echo  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def coach():
+    c = Coach(SimpleNamespace(brief=None, no_research=True, model="sonnet", docs=None))
+    c.status = "listening"
+    return c
+
+
+def said(who, text, start=0, final=True):
+    return {"who": who, "text": text, "start": start, "end": start + 2, "final": final}
+
+
+class TriggerTest(unittest.TestCase):
+    def test_mic_alone_asks_for_hints(self):
+        c = coach()
+        c.heard(said("me", "It feels a little chaotic"))
+        self.assertTrue(c.pending)
+        self.assertEqual(c.why, "mic")
+        self.assertEqual(c.state()["lines"][0]["who"], "mic")
+        self.assertIn("only your mic", c.state()["status"])
+
+    def test_with_both_sides_my_words_do_not_ask(self):
+        c = coach()
+        c.heard(said("them", "We run forty campaigns a quarter"))
+        c.pending = False
+        c.heard(said("me", "That is quite a lot", start=10))
+        self.assertFalse(c.pending)
+        self.assertEqual(c.state()["lines"][-1]["who"], "me")
+
+    def test_space_sends_my_unfinished_sentence(self):
+        c, sent = coach(), []
+        c.hints.proc = SimpleNamespace(poll=lambda: None)
+        c.hints.send = sent.append
+        c.heard(said("them", "Which place should we try"))
+        c.heard(said("me", "I would pick the one downtown", start=10, final=False))
+        c.force()
+        self.assertTrue(c.send_new("listening", {}))
+        self.assertIn("me: I would pick the one downtown", sent[0])
+        self.assertEqual(c.inflight[0], "space")
 
 
 class EchoTest(unittest.TestCase):
@@ -32,6 +74,12 @@ class HintTest(unittest.TestCase):
         self.assertNotIn("Bash", " ".join(flags[:2]))
         self.assertEqual(sorted(json.loads(flags[3])), ["docs", "web"])
         self.assertEqual(flags[1], "Agent,WebSearch,Read,Grep,Glob")
+
+    def test_one_fact_per_hint(self):
+        self.assertEqual(parse_hint("SAY: Ask why\n- one\n- two")["points"], ["one"])
+
+    def test_new_brief_has_no_questions(self):
+        self.assertEqual(brief_questions((ROOT / "brief-template.md").read_text()), [])
 
     def test_noop(self):
         self.assertEqual(parse_hint("NOOP")["say"], "")

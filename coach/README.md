@@ -30,6 +30,9 @@ already recording, choose **Turn on coach**. Drag the page to a screen you aren'
 **Stop & save** ends both, and the coach's notes are saved as `coach.md` next to the transcript.
 
 - Space forces a hint.
+- Until a sentence comes through the computer's audio, the page says `only your mic so far` and
+  the coach takes the mic as both of you, so it works with someone in the room. If you see that
+  during a video call, the computer's audio isn't being captured.
 - `/` lets you type the coach a question.
 
 From a terminal: `meetscribe-coach start [path/to/brief.md]`.
