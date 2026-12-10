@@ -14,6 +14,12 @@ The transcription engine is **pluggable**: bring your own whisper (whisper.cpp, 
 └── audio.m4a        # mixed system + mic audio
 ```
 
+## Live call coach (experimental, optional)
+
+A side-screen coach that follows the recording while you talk and shows what to ask or say next. Transcription is on-device; the transcript text, on-screen text and your call brief are sent to Claude. Setup and use: [`coach/README.md`](coach/README.md).
+
+![The coach page during a call](docs/coach.png)
+
 ## Why this exists
 
 Most "AI meeting recorder" apps for Mac fall into two camps:
@@ -128,7 +134,7 @@ A few details worth knowing:
 
 - More transcription backends (WhisperKit, faster-whisper)
 - A `--no-llm` mode that still produces a usable folder name from a quick keyword scan
-- Live transcript while recording (this version transcribes on stop for reliability)
+- Live transcript in the saved output (the final transcript is still made on stop, for reliability)
 - Optional: a real-time waveform/level in the menu bar
 
 PRs welcome.
@@ -137,6 +143,7 @@ PRs welcome.
 
 - [whisper.cpp](https://github.com/ggerganov/whisper.cpp) — the workhorse transcription engine.
 - [SwiftBar](https://github.com/swiftbar/SwiftBar) — the menu-bar host for the included plugin.
+- [FluidAudio](https://github.com/FluidInference/FluidAudio) — on-device Parakeet speech-to-text and voice detection, used by the coach.
 
 ## License
 

@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call coach</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0e1013; color: #f4f4f2; font: 22px/1.35 -apple-system, system-ui, sans-serif;
+         height: 100vh; display: flex; flex-direction: column; padding: 28px 36px; gap: 22px; overflow: hidden; }
+  header { display: flex; justify-content: space-between; color: #7d848d; font-size: 16px; }
+  main { flex: 1; min-height: 0; overflow: hidden; }
+  #now .say { font-size: clamp(36px, min(5.6vw, 8vh), 96px); line-height: 1.08; font-weight: 600; }
+  #now b { color: #ffd45c; }
+  #now li { font-size: clamp(24px, min(2.6vw, 3.8vh), 40px); color: #c9ced5; margin-top: 12px; list-style: none; }
+  .old { color: #666d76; font-size: 24px; margin-top: 22px; }
+  #answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; }
+  #answers:empty { display: none; }
+  #answers > div { background: #172130; border-radius: 14px; padding: 14px 18px; white-space: pre-wrap; font-size: 21px; }
+  #answers small { display: block; color: #8fb4e8; font-size: 18px; margin-bottom: 6px; }
+  #ask { display: flex; flex-wrap: wrap; gap: 10px; }
+  #ask span { border: 1px solid #3a4048; border-radius: 99px; padding: 6px 16px; font-size: 20px; }
+  #ask span.done { color: #565d66; text-decoration: line-through; border-color: #23272d; }
+  #lines { color: #7d848d; font-size: 18px; height: 5em; overflow: hidden;
+           display: flex; flex-direction: column; justify-content: flex-end; }
+  #q { background: transparent; color: inherit; font: inherit; border: 1px solid #2c323a; border-radius: 10px; padding: 8px 16px; }
+  #q:focus { outline: none; border-color: #8fb4e8; }
+</style>
+<header><span id="status">connecting</span><span>space = hint now &nbsp;·&nbsp; / = ask</span></header>
+<main><div id="now"></div><div id="older"></div></main>
+<div id="answers"></div>
+<div id="ask"></div>
+<div id="lines"></div>
+<input id="q" maxlength="300" autocomplete="off" placeholder="Type a question and press Return">
+<script>
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, text, cls) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    // Only **bold** is rendered; everything else stays text.
+    String(text).split("**").forEach((part, i) => node.append(i % 2 ? Object.assign(document.createElement("b"), { textContent: part }) : part));
+    return node;
+  };
+  const events = new EventSource("/events");
+  events.onerror = () => { $("status").textContent = "coach is not running"; };
+  events.onmessage = (event) => {
+    const state = JSON.parse(event.data);
+    $("status").textContent = state.status;
+    const [latest, ...older] = [...state.hints].reverse();
+    $("now").replaceChildren(...(latest ? [el("div", latest.say, "say"), ...latest.points.map((p) => el("li", p))] : []));
+    $("older").replaceChildren(...older.map((h) => el("div", h.say, "old")));
+    $("answers").replaceChildren(...state.answers.map((a) => {
+      const card = document.createElement("div");
+      card.append(el("small", a.question), el("div", a.text));
+      return card;
+    }));
+    $("ask").replaceChildren(...state.ask.map((q) => el("span", q.text, q.done ? "done" : "")));
+    $("lines").replaceChildren(...state.lines.map((l) => el("div", `${l.who}: ${l.text}`)));
+  };
+  const post = (path, body) => fetch(path, { method: "POST", headers: { "X-Coach": "1" }, body });
+  addEventListener("keydown", (event) => {
+    if (event.target === $("q")) {
+      if (event.key === "Enter" && $("q").value.trim()) { post("/ask", $("q").value.trim()); $("q").value = ""; $("q").blur(); }
+      if (event.key === "Escape") $("q").blur();
+    } else if (event.key === "/") {
+      event.preventDefault();
+      $("q").focus();
+    } else if (event.code === "Space") {
+      event.preventDefault();
+      post("/now");
+    }
+  });
+</script>

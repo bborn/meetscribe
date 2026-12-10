@@ -1,0 +1,5 @@
+#!/bin/zsh
+# The coach. Settings come from the meetscribe config file, if there is one.
+config="${COACH_CONFIG:-$HOME/.config/meetscribe/config}"
+[[ -f "$config" ]] && { set -a; source "$config"; set +a }
+exec python3 "${0:A:h}/coach.py" "$@"

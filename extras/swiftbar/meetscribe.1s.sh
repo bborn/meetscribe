@@ -38,3 +38,8 @@ else
   echo "🔴  Start recording | bash='$MS' param1=start terminal=false refresh=true"
   echo "📂  Open recordings folder | bash=open param1='$RECDIR' terminal=false"
 fi
+
+# Live call coach (optional, scripts/install-coach.sh): adds its own menu items.
+COACH="$HOME/.local/bin/meetscribe-coach"
+[[ -x "$COACH" ]] && "$COACH" menu
+true
