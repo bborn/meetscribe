@@ -1,7 +1,8 @@
 #!/bin/zsh
 # meetscribe — local meeting recorder + transcriber for macOS.
 # Captures system audio (the other side, via ScreenCaptureKit) + your mic in
-# one clean process, transcribes locally with a pluggable whisper backend,
+# one clean process, transcribes locally (live when the coach is installed, else
+# after the call with a pluggable whisper backend),
 # de-dupes the speaker echo with a pluggable LLM (optional), mixes the audio,
 # and auto-names the folder.
 #
@@ -207,7 +208,23 @@ cmd_start(){
   echo "$dir" > "$STATE/dir"
   date +%s    > "$STATE/start"
   notify "🔴 Recording" "Capturing meeting + your mic."
+  # Write the transcript and screenshots as the call goes. The coach does this itself.
+  [[ -z "${MEETSCRIBE_NO_NOTES:-}" ]] && command -v meetscribe-coach >/dev/null 2>&1 && meetscribe-coach notes
   echo "recording -> $dir"
+}
+
+# Wait for the live transcript to take in the last words. Fails when there isn't a complete one.
+live_done(){
+  local dir="$1" pid
+  pid="$(cat "$dir/audio/live.pid" 2>/dev/null)"
+  [[ -n "$pid" ]] || return 1
+  for i in {1..900}; do   # up to three minutes
+    [[ -f "$dir/audio/live.ok" ]] && break
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.2
+  done
+  [[ -f "$dir/audio/live.ok" ]] || kill "$pid" 2>/dev/null
+  [[ -f "$dir/audio/live.ok" && -s "$dir/transcript.txt" ]]
 }
 
 cmd_stop(){
@@ -218,11 +235,14 @@ cmd_stop(){
   for i in {1..50}; do { [[ -z "$p" ]] || ! kill -0 "$p" 2>/dev/null; } && break; sleep 0.1; done
   rm -f "$STATE/pid" "$STATE/dir" "$STATE/start"
   [[ -z "$dir" || ! -d "$dir" ]] && { echo "not recording"; exit 0; }
-  notify "⏳ Transcribing" "Processing the recording…"
-  build_transcript "$dir"
+  notify "⏳ Saving" "Finishing the recording…"
   local mic_ok=1; mic_has_audio "$dir" || mic_ok=0
-  [[ $mic_ok -eq 0 ]] && cp "$dir/transcript.txt" "$dir/transcript.raw.txt" 2>/dev/null  # keep pre-clean copy
-  clean_transcript "$dir"
+  if ! live_done "$dir"; then   # no live transcript: do it from the audio instead
+    notify "⏳ Transcribing" "Processing the recording…"
+    build_transcript "$dir"
+    [[ $mic_ok -eq 0 ]] && cp "$dir/transcript.txt" "$dir/transcript.raw.txt" 2>/dev/null  # keep pre-clean copy
+    clean_transcript "$dir"
+  fi
   combine_audio "$dir" "$mic_ok"
   if [[ $mic_ok -eq 0 ]]; then
     notify "⚠️ No mic audio" "Your voice wasn't captured this session. Raw audio kept in the folder."
@@ -273,6 +293,6 @@ case "${1:-}" in
   pause)        cmd_pause ;;
   resume)       cmd_resume ;;
   pause-toggle) if [[ -f "$STATE/paused" ]]; then cmd_resume; else cmd_pause; fi ;;
-  watch)        local d; d="$(cat "$STATE/dir" 2>/dev/null)"; [[ -n "$d" ]] && tail -f "$d/transcript.txt" 2>/dev/null ;;
+  watch)        local d; d="$(cat "$STATE/dir" 2>/dev/null)"; [[ -n "$d" ]] && tail -F "$d/transcript.txt" 2>/dev/null ;;
   *) echo "usage: meetscribe {start|stop|toggle|pause|resume|status|watch}"; exit 1 ;;
 esac

@@ -5,8 +5,22 @@ recording, transcribes it on your Mac, and shows what to ask or say next in larg
 
 ![The coach page during a call](../docs/coach.png)
 
-**What leaves your Mac:** audio and transcription stay local. The transcript text, the text
+**What leaves your Mac:** audio, screenshots and transcription stay local. The transcript text, the text
 visible on your screen and your brief are sent to Claude, and lookups can search the web.
+
+## Live transcript and screenshots
+
+Once the coach is installed, **every** recording gets these, with or without hints:
+
+- `transcript.txt` is written while you talk, so it is ready as soon as you stop. If the live
+  transcriber fails, meetscribe transcribes the audio afterwards as it did before.
+- `screens/` gets a picture of your main display each time something on it changes and settles: a
+  new page, a scroll, a drawing. Video, a grid of faces on a call and screens already saved are
+  skipped. The transcript says where each one belongs, e.g. `(screen: screens/012m40s.jpg)`.
+
+The screenshots stay on your Mac and show whatever is on that display. **Pause** stops them. Add
+`--no-screen` to `COACH_ARGS` to turn them off. They need the Screen Recording permission
+described under Install.
 
 ## Requirements
 
@@ -27,9 +41,14 @@ restart it.
 
 In the menu bar, choose **Start recording with coach**, then a brief or **No brief**. If you're
 already recording, choose **Turn on coach**. Drag the page to a screen you aren't sharing.
-**Stop & save** ends both, and the coach's notes are saved as `coach.md` next to the transcript.
+**Stop & save** ends both. The coach's notes, with its hints, are in `coach.md` next to the
+transcript.
 
-- Space forces a hint.
+- Space asks for the most useful thing you haven't had yet. If there is none, the page says
+  `nothing new right now`.
+- While you do the talking, as in a demo, the coach checks in about once a minute.
+- When the call sounds like it is ending, the unanswered brief questions fill the top of the page.
+  Esc hides them.
 - Until a sentence comes through the computer's audio, the page says `only your mic so far` and
   the coach takes the mic as both of you, so it works with someone in the room. If you see that
   during a video call, the computer's audio isn't being captured.

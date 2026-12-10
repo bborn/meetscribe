@@ -2,6 +2,7 @@
 # The coach's menu bar items and the commands behind them.
 #   menubar.sh menu            print the SwiftBar lines
 #   menubar.sh start [brief]   start recording (if needed) and the coach
+#   menubar.sh notes           live transcript and screenshots of the current recording, no hints
 #   menubar.sh new [name]      create a brief and open it
 #   menubar.sh practice [brief] rehearse against a pretend prospect who talks back
 #   menubar.sh quit            quit the coach; the recording carries on
@@ -19,7 +20,13 @@ URL="http://127.0.0.1:8765"
 
 recording() { [[ -f "$STATE/${PREFIX}pid" ]] && kill -0 "$(<"$STATE/${PREFIX}pid")" 2>/dev/null }
 # The pid check also reads the command line, so a reused pid is never mistaken for the coach.
-coaching() { [[ -f "$STATE/coach_pid" ]] && ps -p "$(<"$STATE/coach_pid")" -o command= 2>/dev/null | grep -q coach.py }
+ours() { [[ -f "$1" ]] && ps -p "$(<"$1")" -o command= 2>/dev/null | grep -q coach.py }
+coaching() { ours "$STATE/coach_pid" }
+# Ends a process of ours and waits for it, so two never write the same files.
+stop_ours() {
+  ours "$1" && kill "$(<"$1")" && for i in {1..50}; do ours "$1" || break; sleep 0.1; done
+  rm -f "$1"
+}
 
 setopt extendedglob
 case "$1" in
@@ -50,7 +57,8 @@ case "$1" in
   start)
     mkdir -p "$STATE"
     coaching && { open "$URL"; exit; }
-    recording || "$MS" start || exit 1
+    recording || MEETSCRIBE_NO_NOTES=1 "$MS" start || exit 1
+    stop_ours "$STATE/notes_pid"  # the coach writes the transcript itself, from the beginning
     args=(--once)
     [[ -n "$2" ]] && args+=(--brief "$2")
     [[ -n "$DOCS" && -d "$DOCS" ]] && args+=(--docs "$DOCS")
@@ -69,6 +77,15 @@ case "$1" in
     [[ -n "$2" ]] && args=(--brief "$2")
     nohup python3 "$ROOT/practice.py" $args >> "$STATE/practice.log" 2>&1 &
     ;;
+  notes)
+    mkdir -p "$STATE"
+    coaching && exit
+    stop_ours "$STATE/notes_pid"
+    args=(--notes)
+    [[ -n "$COACH_ARGS" ]] && args+=(${=COACH_ARGS})
+    nohup "$ROOT/coach" $args >> "$STATE/coach.log" 2>&1 &
+    echo $! > "$STATE/notes_pid"
+    ;;
   new)
     name="$2"
     [[ -n "$name" ]] || name="$(osascript -e 'text returned of (display dialog "Who is the call with?" default answer "" with title "New brief")' 2>/dev/null)"
@@ -81,8 +98,8 @@ case "$1" in
     ${=COACH_EDITOR:-open -t} "$brief"
     ;;
   quit)
-    coaching && kill "$(<"$STATE/coach_pid")"
-    rm -f "$STATE/coach_pid"
+    stop_ours "$STATE/coach_pid"
+    recording && "$SELF" notes  # the transcript carries on
     ;;
-  *) echo "usage: menubar.sh {menu|start [brief]|practice [brief]|new [name]|quit}"; exit 1 ;;
+  *) echo "usage: menubar.sh {menu|start [brief]|notes|practice [brief]|new [name]|quit}"; exit 1 ;;
 esac

@@ -1,14 +1,19 @@
 // ears <audio-dir>   follow them.wav + me.wav as they grow; print one JSON line per utterance
 // ears screen-check  exit 1 if this terminal may not read the screen (and ask for it)
-// ears ocr <image>   print the text Apple Vision finds in a screenshot
+// ears shot <out.jpg> [display]   screenshot without the coach page, then describe it
+// ears look <image>  describe a picture: its text, how much of it is faces, a small thumbnail
+import AppKit
 import CoreGraphics
 import FluidAudio
 import Foundation
+import ImageIO
+import ScreenCaptureKit
+import UniformTypeIdentifiers
 import Vision
 
 let args = CommandLine.arguments
 guard args.count >= 2 else {
-  fputs("usage: ears <audio-dir> | ears ocr <image>\n", stderr)
+  fputs("usage: ears <audio-dir> | ears shot <out.jpg> [display] | ears look <image>\n", stderr)
   exit(1)
 }
 
@@ -19,12 +24,87 @@ if args[1] == "screen-check" {
   exit(1)
 }
 
-if args[1] == "ocr" {
-  let request = VNRecognizeTextRequest()
-  request.recognitionLevel = .accurate
-  request.usesLanguageCorrection = true
-  try VNImageRequestHandler(url: URL(fileURLWithPath: args[2])).perform([request])
-  for line in request.results ?? [] { print(line.topCandidates(1).first?.string ?? "") }
+/// What the caller needs to decide whether a screenshot is worth keeping.
+func describe(_ image: CGImage) throws -> [String: Any] {
+  let text = VNRecognizeTextRequest()
+  text.recognitionLevel = .accurate
+  text.usesLanguageCorrection = true
+  let faces = VNDetectFaceRectanglesRequest()
+  try VNImageRequestHandler(cgImage: image).perform([text, faces])
+  let (width, height) = (128, 72)
+  var pixels = [UInt8](repeating: 0, count: width * height)
+  pixels.withUnsafeMutableBytes { raw in
+    let context = CGContext(
+      data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+    context.interpolationQuality = .medium
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+  }
+  return [
+    "text": (text.results ?? []).compactMap { $0.topCandidates(1).first?.string },
+    "faces": (faces.results ?? []).reduce(0.0) { $0 + Double($1.boundingBox.width * $1.boundingBox.height) },
+    "thumb": Data(pixels).base64EncodedString(),
+  ]
+}
+
+func printJSON(_ object: [String: Any]) {
+  print(String(decoding: try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self))
+}
+
+if args[1] == "look" {
+  guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: args[2]) as CFURL, nil),
+    let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+  else { exit(1) }
+  printJSON(try describe(image))
+  exit(0)
+}
+
+/// True when the coach page is the main thing in front, so there is nothing else to see.
+func coachInFront(_ display: SCDisplay) -> Bool {
+  let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+  for window in windows as? [[String: Any]] ?? [] {  // front to back
+    guard window[kCGWindowLayer as String] as? Int == 0,
+      let bounds = window[kCGWindowBounds as String] as? [String: Double]
+    else { continue }
+    let share = (bounds["Width"] ?? 0) * (bounds["Height"] ?? 0) / Double(display.width * display.height)
+    if share < 0.1 { continue }
+    return share > 0.5 && (window[kCGWindowName as String] as? String ?? "").contains("Call coach")
+  }
+  return false
+}
+
+func shoot(to path: String, display wanted: Int) async throws {
+  let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+  let displays = content.displays.sorted { a, _ in a.displayID == CGMainDisplayID() }
+  guard wanted >= 1, wanted <= displays.count else { exit(1) }
+  let display = displays[wanted - 1]
+  if coachInFront(display) { return printJSON(["skip": true]) }
+  // The coach page would otherwise count as a screen change with every new hint.
+  let coach = content.windows.filter { ($0.title ?? "").contains("Call coach") }
+  let filter = SCContentFilter(display: display, excludingWindows: coach)
+  let scale = min(Double(filter.pointPixelScale), 2000 / Double(display.width))
+  let config = SCStreamConfiguration()
+  config.width = Int(Double(display.width) * scale)
+  config.height = Int(Double(display.height) * scale)
+  config.showsCursor = false
+  let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+  guard
+    let out = CGImageDestinationCreateWithURL(
+      URL(fileURLWithPath: path) as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+  else { exit(1) }
+  CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
+  guard CGImageDestinationFinalize(out) else { exit(1) }
+  printJSON(try describe(image))
+}
+
+if args[1] == "shot" {
+  _ = CGMainDisplayID()  // connects to the window server, which a command line tool has not done yet
+  do {
+    try await shoot(to: args[2], display: args.count > 3 ? (Int(args[3]) ?? 1) : 1)
+  } catch {
+    fputs("screenshot failed: \(error.localizedDescription)\n", stderr)
+    exit(1)
+  }
   exit(0)
 }
 
@@ -226,6 +306,16 @@ while true {
   }
 
   if themSamples.isEmpty && meSamples.isEmpty {
+    // The caller creates `done` after capture has stopped: finish the last sentences and leave.
+    if FileManager.default.fileExists(atPath: dir + "/done") {
+      if downsampler == nil && !meRaw.isEmpty {  // too short to have measured the mic
+        var fresh = Downsampler(ratio: 3)
+        try await feed(&me, fresh.push(meRaw), live: false)
+      }
+      if them.speaking { try await finish(&them) }
+      if me.speaking { try await finish(&me) }
+      exit(0)
+    }
     let micSettled = downsampler != nil || size(dir + "/me.wav") == 0
     if !live && micSettled && (themTail.bytesRead > 0 || Date().timeIntervalSince(started) > 2) {
       live = true

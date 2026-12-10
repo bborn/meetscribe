@@ -7,13 +7,19 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from practice import Page, persona_from  # noqa: E402
-from coach import Coach, brief_questions, lookup_flags, parse_hint, plain, strip_echo  # noqa: E402
+from coach import (Coach, Screens, brief_questions, lookup_flags, parse_hint, plain, strip_echo,  # noqa: E402
+                   transcript)
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def args(**changed):
+    return SimpleNamespace(**{"brief": None, "no_research": True, "model": "sonnet", "docs": None,
+                              "notes": False, "dir": None, **changed})
+
+
 def coach():
-    c = Coach(SimpleNamespace(brief=None, no_research=True, model="sonnet", docs=None))
+    c = Coach(args())
     c.status = "listening"
     return c
 
@@ -49,6 +55,124 @@ class TriggerTest(unittest.TestCase):
         self.assertTrue(c.send_new("listening", {}))
         self.assertIn("me: I would pick the one downtown", sent[0])
         self.assertEqual(c.inflight[0], "space")
+
+
+class CallTest(unittest.TestCase):
+    def session(self, c):
+        sent = []
+        c.hints.proc = SimpleNamespace(poll=lambda: None)
+        c.hints.send = sent.append
+        c.hints.start = lambda: setattr(c.hints, "turns", 0)
+        return sent
+
+    def test_a_new_session_gets_the_whole_call_and_every_hint(self):
+        c = coach()
+        sent = self.session(c)
+        for i in range(60):
+            c.heard(said("them", f"Point number {i} about reports", start=i * 5))
+        c.shown = [{"say": f"hint {i}"} for i in range(12)]
+        c.done = {2}
+        c.force()
+        c.send_new("listening", {})
+        self.assertIn("Point number 0 about", sent[0])
+        self.assertIn("hint 0; hint 1;", sent[0])
+        self.assertIn("Already answered, by number: 2", sent[0])
+        self.assertIn("reply NOOP", sent[0])
+
+    def test_space_with_nothing_new_says_so(self):
+        c = coach()
+        self.session(c)
+        c.heard(said("them", "That all makes sense to me"))
+        c.force()
+        c.send_new("listening", {})
+        c.new_turn()
+        c.turn_text = "NOOP"
+        c.handle({"type": "result"}, {})
+        self.assertEqual(c.state()["nothing"], 1)
+
+    def test_a_long_stretch_of_me_talking_gets_checked(self):
+        c = coach()
+        c.heard(said("them", "Can you show us around"))
+        c.pending = False
+        for i in range(8):
+            c.heard(said("me", "and this is where you will find the report for each creator", start=10 + i * 5))
+        self.assertTrue(c.pending)
+        self.assertEqual(c.why, "walkthrough")
+
+    def test_wrapping_up_shows_what_is_still_unasked(self):
+        c = coach()
+        c.questions, c.done = ["Which account is it?", "When is the next batch?"], {2}
+        c.heard(said("them", "Do you have anything else for us", start=30))
+        self.assertIsNone(c.state()["wrap"])  # too early to be the end
+        c.heard(said("me", "Okay, I want to be conscious of time", start=900))
+        self.assertEqual(c.state()["wrap"], ["Which account is it?"])
+
+    def test_foreign_noise_is_dropped(self):
+        c = coach()
+        c.heard(said("them", "Köpna."))
+        c.heard(said("them", "Часть"))
+        c.heard(said("them", "Okay."))
+        self.assertEqual([l["text"] for l in c.lines], ["Okay."])
+
+
+class SavedTest(unittest.TestCase):
+    def test_files_are_written_as_the_call_goes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            c = coach()
+            c.audio = Path(folder) / "audio"
+            c.audio.mkdir()
+            c.heard(said("them", "Good afternoon to you", start=61))
+            self.assertEqual((Path(folder) / "transcript.txt").read_text(), "[01:01] Them: Good afternoon to you\n")
+            self.assertIn("**them**: Good afternoon", (Path(folder) / "coach.md").read_text())
+
+    def test_notes_only_writes_no_coach_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            c = Coach(args(notes=True))
+            c.audio = Path(folder) / "audio"
+            c.audio.mkdir()
+            c.heard(said("me", "Testing one two three"))
+            self.assertEqual((Path(folder) / "transcript.txt").read_text(), "[00:00] Mic: Testing one two three\n")
+            self.assertFalse((Path(folder) / "coach.md").exists())
+
+    def test_transcript_joins_a_speaker_and_places_screens(self):
+        text = transcript([(0, "Me", "Hi."), (3, "Me", "Can you see it?"), (9, "Them", "Yes.")],
+                          [(5, "screens/000m05s.jpg")])
+        self.assertEqual(text, "[00:00] Me: Hi. Can you see it?\n\n[00:05] (screen: screens/000m05s.jpg)\n\n"
+                               "[00:09] Them: Yes.\n")
+
+
+class ScreensTest(unittest.TestCase):
+    report = ["Report totals for creators views impressions engagements likes comments shares saves"]
+    billing = ["Billing subscription upgrade invoice payment method receipt history account plan"]
+
+    def page(self, shade, rows=range(0, 72)):
+        thumb = bytearray([240]) * (128 * 72)
+        for row in rows:
+            thumb[row * 128:row * 128 + 64] = bytes([shade]) * 64
+        return bytes(thumb)
+
+    def run_through(self, screens, samples):
+        return [screens.keep(*sample) for sample in samples]
+
+    def test_a_new_screen_is_kept_once_it_settles(self):
+        report, billing = (self.page(10), self.report, 0), (self.page(90), self.billing, 0)
+        kept = self.run_through(Screens(), [report] * 3 + [billing] * 3 + [report] * 3)
+        self.assertEqual(kept, [False, True, False, False, True, False, False, False, False])
+
+    def test_drawing_on_a_screen_counts(self):
+        blank = (self.page(10, range(0)), self.report, 0)
+        drawn = (self.page(10, range(20, 30)), self.report, 0)
+        self.assertEqual(self.run_through(Screens(), [blank] * 2 + [drawn] * 2), [False, True, False, True])
+
+    def test_moving_video_does_not_count(self):
+        screens = Screens()
+        still = (self.page(10, range(0)), self.report, 0)
+        video = [(self.page(shade, range(0, 40)), self.report, 0) for shade in (60, 130, 60, 130, 60, 130)]
+        self.assertEqual(self.run_through(screens, [still, still] + video)[3:], [False] * 5)
+
+    def test_a_grid_of_faces_is_skipped(self):
+        grid = (self.page(10), ["Ada Lovelace", "Alan Turing"], 0.05)
+        self.assertEqual(self.run_through(Screens(), [grid] * 3), [False] * 3)
 
 
 class EchoTest(unittest.TestCase):
@@ -100,7 +224,7 @@ class BriefTest(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".md") as file:
             file.write(self.brief)
             file.flush()
-            c = Coach(SimpleNamespace(brief=file.name, no_research=True, model="sonnet", docs=None))
+            c = Coach(args(brief=file.name))
         self.assertNotIn("Alex", c.brief)
         self.assertIn("## Facts", c.brief)
         self.assertEqual(c.questions, ["A?"])

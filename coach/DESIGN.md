@@ -16,7 +16,9 @@ screen, and shows a few large words about what to ask or say next.
 | Lookups | Claude subagents started by the hint session: `web` (background) and `docs` (may be waited on) | Hints keep coming while a web search runs. In a probe the first line came at 1.4 s and the answer at about 11 s. |
 | Permissions | `--permission-mode dontAsk`, with Agent and WebSearch approved in advance | Nothing can stop to ask during a call. |
 | Typed questions | A box on the page (`/`) | For side questions the call itself would not raise. |
-| Screen | `screencapture` every few seconds, Apple Vision OCR, send text only when it changes | Cheap, local, never on the hint path. |
+| Screen | ScreenCaptureKit every 4 s (coach page left out), Apple Vision for text and faces; text goes to the hints when it changes | Cheap, local, never on the hint path. |
+| Saved screenshots | Keep one once it settles and differs from those kept, in text or pixels; ignore areas that keep changing | A video recording would be large and mostly faces. |
+| Live files | One process per recording writes `transcript.txt`: the coach, or `--notes` without it | The recorder waits for its `live.ok`, else transcribes the audio afterwards. |
 | UI | Local web page, large type, full screen on the other display | No native app to build. Don't share that display. |
 
 ## Latency budget (end of their sentence to words on screen)
@@ -42,7 +44,12 @@ VAD silence 0.5 s + transcription 0.1 s + first words from Claude 0.5 to 1.2 s =
 - Never while one is already in flight; newer speech is batched into the next request.
 - At least 6 s between visible hints unless they asked a question.
 - `NOOP` changes nothing on screen.
-- A "now" button (space bar) forces one, including the sentences still being spoken.
+- Space asks for the most useful thing not yet given, including from the sentences still being
+  spoken. `NOOP` is allowed and the page says nothing is new.
+- During a demo the other side only says "okay", so 60 words of mine and 60 seconds since the last
+  request ask for a check.
+- A new session (every 60 turns) gets the whole transcript, every hint and the answered
+  questions. The first real call showed repeats when it got only the last 8 hints.
 - The notes record why each hint was asked for and how long it took.
 
 ## What makes a hint worth showing
@@ -60,7 +67,8 @@ there is one transcription. My turn ends after two seconds of quiet.
 
 - A brief holds who the call is with, the goal, questions to get answered and facts. See
   [`README.md`](README.md#briefs).
-- The coach saves transcript and hints as `coach.md` in the recording's folder.
+- The coach keeps `coach.md` (transcript, hints and screenshots) current in the recording's folder.
+- What is said on the call or shown on screen outranks the brief, which may be hours old.
 
 ## Safety and privacy
 
@@ -70,7 +78,8 @@ there is one transcription. My turn ends after two seconds of quiet.
   (an empty temp folder without it).
 - The session that hears the call writes the lookup queries. It is told to leave customer
   names and private brief details out; nothing in code enforces that.
-  `coach.md` holds the whole conversation, like the transcript beside it.
+  `coach.md` holds the whole conversation, like the transcript beside it. Screenshots may show
+  anything that was on the display.
 
 ## Not in v1
 
@@ -81,4 +90,5 @@ Joining calls as a bot, diarizing several people on the far side, Apple SpeechAn
 
 - Real two-track echo on laptop speakers is untested: meetscribe deletes the raw WAVs
   after each call.
-- Does Parakeet stay fast while Meet is screen sharing? Test on a real call.
+- The screenshot rules are tested on made-up and still pictures; the face rule has not met a real
+  call grid.
