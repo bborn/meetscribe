@@ -225,41 +225,51 @@ def saved_screens(folder):
 
 
 class Screens:
-    """Decides which screenshots are worth keeping. Fed a small grayscale thumbnail, the text in the
-    picture and the share of it taken up by faces."""
+    """Decides which screenshots are worth keeping. A small grayscale thumbnail arrives every
+    second; the text and faces are only read once a new screen has stopped changing."""
 
     def __init__(self):
-        self.previous = None
+        self.previous = self.read = None
         self.churn = []  # how much each cell of the thumbnail has been changing lately
         self.kept = []  # (thumbnail, words)
 
-    def keep(self, thumb, lines, faces):
-        found = {w for w in words(" ".join(lines)) if len(w) > 2}
+    def offer(self, thumb, describe):
+        """True to save this one. `describe()` returns (lines of text, share taken by faces)."""
         previous, self.previous = self.previous, thumb
         if previous is None or len(previous) != len(thumb):
             self.churn = [0.0] * len(thumb)
             return False
         changed = [abs(a - b) > 20 for a, b in zip(thumb, previous)]
-        self.churn = [c * 0.6 + 0.4 * x for c, x in zip(self.churn, changed)]
-        busy = [c > 0.45 for c in self.churn]  # changing sample after sample: video, so ignore it
-        if sum(x and not b for x, b in zip(changed, busy)) > len(thumb) * 0.02:
+        self.churn = [c * 0.7 + 0.3 * x for c, x in zip(self.churn, changed)]
+        busy = [c > 0.7 for c in self.churn]  # changed four seconds running: video, so ignore it
+
+        def moved(other):
+            return sum(abs(a - c) > 20 and not b for a, c, b in zip(thumb, other, busy)) / len(thumb)
+
+        if moved(previous) > 0.02:
             return False  # still scrolling or loading; wait until it settles
+        if self.read and moved(self.read) < 0.005:
+            return False  # looked at this already
+        self.read = thumb
+        lines, faces = describe()
+        found = {w for w in words(" ".join(lines)) if len(w) > 2}
         if faces >= 0.01 and len(found) < 80:
             return False  # people on a call, with nothing much to read
         if not self.kept and len(found) < 5:
             return False
         for other, seen in self.kept[-60:]:
-            fresh = len(found - seen) / max(len(found), 1)
-            moved = sum(abs(a - c) > 20 and not b for a, c, b in zip(thumb, other, busy)) / len(thumb)
-            if fresh < 0.2 and moved < 0.03:
+            if len(found - seen) / max(len(found), 1) < 0.2 and moved(other) < 0.03:
                 return False  # we have this one
         self.kept.append((thumb, found))
         return True
 
 
-def look(shot, display):
-    """Take a screenshot into `shot` and describe it. None when there is nothing to look at."""
-    run = lambda *args: subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=30)
+def run(*args):
+    return subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=30)
+
+
+def grab(shot, display):
+    """Take a screenshot into `shot` and return its thumbnail. None when there is nothing to see."""
     try:
         got = run(EARS, "shot", shot, display)
         if got.returncode:  # the older way, which includes the coach page if it is showing
@@ -269,10 +279,7 @@ def look(shot, display):
         seen = json.loads(got.stdout)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
-    if seen.get("skip"):
-        return None
-    seen["thumb"] = base64.b64decode(seen["thumb"])
-    return seen
+    return None if seen.get("skip") else base64.b64decode(seen["thumb"])
 
 
 def parse_hint(text):
@@ -645,28 +652,38 @@ class Coach:
         shot = Path(tempfile.mkdtemp(prefix="coach-screen-")) / "screen.jpg"
         folder, screens = None, Screens()
         while True:
-            time.sleep(4)
+            time.sleep(1)
             audio = self.audio
-            # "Pause" in the menu means nothing is captured, the screen included.
-            if self.status != "listening" or not audio or PAUSED.exists():
+            # Starts while the speech models are still loading. "Pause" stops the screen too.
+            if self.status not in ("loading", "listening") or not audio or PAUSED.exists():
                 continue
-            seen = look(shot, self.args.screen)
-            if not seen or self.audio != audio:
+            thumb = grab(shot, self.args.screen)
+            if not thumb or self.audio != audio:
                 continue
-            text = "\n".join(seen["text"])[:1500]
-            if difflib.SequenceMatcher(None, self.screen, text).quick_ratio() < 0.9:
-                with self.lock:
-                    self.screen = text
             if folder != audio.parent:
                 folder, screens = audio.parent, Screens()
-            if screens.keep(seen["thumb"], seen["text"], seen["faces"]):
-                at = max(self.position(audio), self.now())
-                try:
+            try:
+                if screens.offer(thumb, lambda: self.read_screen(shot)):
+                    at = max(self.position(audio), self.now())
+                    name = f"{int(at) // 60:03d}m{int(at) % 60:02d}s.jpg"
                     (folder / "screens").mkdir(exist_ok=True)
-                    shutil.move(shot, folder / "screens" / f"{int(at) // 60:03d}m{int(at) % 60:02d}s.jpg")
+                    shutil.move(shot, folder / "screens" / name)
+                    print(f"{datetime.now():%H:%M:%S} screen saved {name}", flush=True)
                     self.save()
-                except OSError as error:  # the recording ended and its folder was renamed
-                    print(f"screenshot not saved: {error}", file=sys.stderr)
+            except OSError as error:  # the recording ended and its folder was renamed
+                print(f"screenshot not saved: {error}", file=sys.stderr)
+
+    def read_screen(self, shot):
+        """The text and faces in a screenshot; the text also goes to the hints."""
+        try:
+            seen = json.loads(run(EARS, "look", shot).stdout)
+        except (ValueError, subprocess.TimeoutExpired):
+            return [], 0
+        text = "\n".join(seen["text"])[:1500]
+        if difflib.SequenceMatcher(None, self.screen, text).quick_ratio() < 0.9:
+            with self.lock:
+                self.screen = text
+        return seen["text"], seen["faces"]
 
     # ---- recording ----
 

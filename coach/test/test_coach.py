@@ -152,12 +152,24 @@ class ScreensTest(unittest.TestCase):
         return bytes(thumb)
 
     def run_through(self, screens, samples):
-        return [screens.keep(*sample) for sample in samples]
+        return [screens.offer(thumb, lambda: (lines, faces)) for thumb, lines, faces in samples]
 
     def test_a_new_screen_is_kept_once_it_settles(self):
         report, billing = (self.page(10), self.report, 0), (self.page(90), self.billing, 0)
         kept = self.run_through(Screens(), [report] * 3 + [billing] * 3 + [report] * 3)
         self.assertEqual(kept, [False, True, False, False, True, False, False, False, False])
+
+    def test_flipping_through_windows_keeps_each_one(self):
+        windows = [(self.page(shade), [f"window{shade} one two{shade} three{shade} four{shade} five{shade}"], 0)
+                   for shade in (10, 60, 110, 160)]
+        samples = [window for window in windows for _ in range(2)]  # two seconds on each
+        self.assertEqual(sum(self.run_through(Screens(), samples)), 4)
+
+    def test_an_unchanged_screen_is_read_once(self):
+        screens, reads = Screens(), []
+        for _ in range(6):
+            screens.offer(self.page(10), lambda: reads.append(1) or (self.report, 0))
+        self.assertEqual(len(reads), 1)
 
     def test_drawing_on_a_screen_counts(self):
         blank = (self.page(10, range(0)), self.report, 0)
@@ -165,10 +177,9 @@ class ScreensTest(unittest.TestCase):
         self.assertEqual(self.run_through(Screens(), [blank] * 2 + [drawn] * 2), [False, True, False, True])
 
     def test_moving_video_does_not_count(self):
-        screens = Screens()
         still = (self.page(10, range(0)), self.report, 0)
-        video = [(self.page(shade, range(0, 40)), self.report, 0) for shade in (60, 130, 60, 130, 60, 130)]
-        self.assertEqual(self.run_through(screens, [still, still] + video)[3:], [False] * 5)
+        video = [(self.page(shade, range(0, 40)), self.report, 0) for shade in (60, 130) * 6]
+        self.assertEqual(self.run_through(Screens(), [still, still] + video)[2:], [False] * 12)
 
     def test_a_grid_of_faces_is_skipped(self):
         grid = (self.page(10), ["Ada Lovelace", "Alan Turing"], 0.05)

@@ -1,6 +1,6 @@
 // ears <audio-dir>   follow them.wav + me.wav as they grow; print one JSON line per utterance
 // ears screen-check  exit 1 if this terminal may not read the screen (and ask for it)
-// ears shot <out.jpg> [display]   screenshot without the coach page, then describe it
+// ears shot <out.jpg> [display]   screenshot without the coach page; prints its thumbnail
 // ears look <image>  describe a picture: its text, how much of it is faces, a small thumbnail
 import AppKit
 import CoreGraphics
@@ -24,13 +24,8 @@ if args[1] == "screen-check" {
   exit(1)
 }
 
-/// What the caller needs to decide whether a screenshot is worth keeping.
-func describe(_ image: CGImage) throws -> [String: Any] {
-  let text = VNRecognizeTextRequest()
-  text.recognitionLevel = .accurate
-  text.usesLanguageCorrection = true
-  let faces = VNDetectFaceRectanglesRequest()
-  try VNImageRequestHandler(cgImage: image).perform([text, faces])
+/// A small grayscale copy, cheap enough to compare every second.
+func thumbnail(_ image: CGImage) -> String {
   let (width, height) = (128, 72)
   var pixels = [UInt8](repeating: 0, count: width * height)
   pixels.withUnsafeMutableBytes { raw in
@@ -40,10 +35,20 @@ func describe(_ image: CGImage) throws -> [String: Any] {
     context.interpolationQuality = .medium
     context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
   }
+  return Data(pixels).base64EncodedString()
+}
+
+/// What the caller needs to decide whether a screenshot is worth keeping.
+func describe(_ image: CGImage) throws -> [String: Any] {
+  let text = VNRecognizeTextRequest()
+  text.recognitionLevel = .accurate
+  text.usesLanguageCorrection = true
+  let faces = VNDetectFaceRectanglesRequest()
+  try VNImageRequestHandler(cgImage: image).perform([text, faces])
   return [
     "text": (text.results ?? []).compactMap { $0.topCandidates(1).first?.string },
     "faces": (faces.results ?? []).reduce(0.0) { $0 + Double($1.boundingBox.width * $1.boundingBox.height) },
-    "thumb": Data(pixels).base64EncodedString(),
+    "thumb": thumbnail(image),
   ]
 }
 
@@ -94,7 +99,7 @@ func shoot(to path: String, display wanted: Int) async throws {
   else { exit(1) }
   CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
   guard CGImageDestinationFinalize(out) else { exit(1) }
-  printJSON(try describe(image))
+  printJSON(["thumb": thumbnail(image)])
 }
 
 if args[1] == "shot" {

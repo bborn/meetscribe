@@ -16,7 +16,7 @@ screen, and shows a few large words about what to ask or say next.
 | Lookups | Claude subagents started by the hint session: `web` (background) and `docs` (may be waited on) | Hints keep coming while a web search runs. In a probe the first line came at 1.4 s and the answer at about 11 s. |
 | Permissions | `--permission-mode dontAsk`, with Agent and WebSearch approved in advance | Nothing can stop to ask during a call. |
 | Typed questions | A box on the page (`/`) | For side questions the call itself would not raise. |
-| Screen | ScreenCaptureKit every 4 s (coach page left out), Apple Vision for text and faces; text goes to the hints when it changes | Cheap, local, never on the hint path. |
+| Screen | ScreenCaptureKit every second (coach page left out); Apple Vision reads text and faces once a new screen holds still; text goes to the hints | Cheap, local, never on the hint path. |
 | Saved screenshots | Keep one once it settles and differs from those kept, in text or pixels; ignore areas that keep changing | A video recording would be large and mostly faces. |
 | Live files | One process per recording writes `transcript.txt`: the coach, or `--notes` without it | The recorder waits for its `live.ok`, else transcribes the audio afterwards. |
 | UI | Local web page, large type, full screen on the other display | No native app to build. Don't share that display. |
