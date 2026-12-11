@@ -31,10 +31,15 @@
   #wrap:empty { display: none; }
   #wrap div { font-size: clamp(26px, min(3vw, 4.4vh), 48px); line-height: 1.25; font-weight: 600; }
   #wrap small { display: block; color: #ffd45c; font-size: 18px; margin-bottom: 8px; }
+  #pause { background: none; color: #c9ced5; font: inherit; border: 1px solid #3a4048; border-radius: 99px;
+           padding: 2px 16px; margin-right: 22px; cursor: pointer; }
+  body.paused > :not(header) { opacity: 0.45; }
+  body.paused #pause { background: #ffd45c; color: #0e1013; border-color: #ffd45c; font-weight: 600; }
+  body.paused #status { color: #ffd45c; }
   #q { background: transparent; color: inherit; font: inherit; border: 1px solid #2c323a; border-radius: 10px; padding: 8px 16px; }
   #q:focus { outline: none; border-color: #8fb4e8; }
 </style>
-<header><span id="status">connecting</span><span>space = hint now &nbsp;·&nbsp; / = ask &nbsp;·&nbsp; Esc = clear</span></header>
+<header><span id="status">connecting</span><span><button id="pause">Pause</button>space = hint now &nbsp;·&nbsp; / = ask &nbsp;·&nbsp; Esc = clear</span></header>
 <div id="wrap"></div>
 <main><div id="now"></div><div id="older"></div></main>
 <div id="answers"></div>
@@ -50,7 +55,7 @@
     String(text).split("**").forEach((part, i) => node.append(i % 2 ? Object.assign(document.createElement("b"), { textContent: part }) : part));
     return node;
   };
-  let nothing = 0, hideWrap = false;
+  let nothing = 0, hideWrap = false, paused = false;
   // Lookup cards: only the newest starts open, and any card can be cleared.
   let answers = [], drawn = "";
   const cleared = new Set(), toggled = new Set();
@@ -77,6 +82,9 @@
   events.onmessage = (event) => {
     const state = JSON.parse(event.data);
     $("status").textContent = state.status;
+    document.body.classList.toggle("paused", state.paused);
+    $("pause").textContent = state.paused ? "Resume" : "Pause";
+    paused = state.paused;
     if (state.nothing > nothing) {
       $("status").textContent = "nothing new right now";
       setTimeout(() => { $("status").textContent = state.status; }, 2500);
@@ -94,6 +102,7 @@
     $("lines").replaceChildren(...state.lines.map((l) => el("div", `${l.who}: ${l.text}`)));
   };
   const post = (path, body) => fetch(path, { method: "POST", headers: { "X-Coach": "1" }, body });
+  $("pause").onclick = (event) => { post(paused ? "/resume" : "/pause"); event.target.blur(); };
   addEventListener("keydown", (event) => {
     if (event.target === $("q")) {
       if (event.key === "Enter" && $("q").value.trim()) { post("/ask", $("q").value.trim()); $("q").value = ""; $("q").blur(); }

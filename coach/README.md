@@ -53,6 +53,8 @@ transcript.
   the coach takes the mic as both of you, so it works with someone in the room. If you see that
   during a video call, the computer's audio isn't being captured.
 - `/` lets you type the coach a question.
+- **Pause** on the page does what the menu's Pause does: nothing is recorded, transcribed or
+  screenshotted until you press **Resume**. The page follows the menu too.
 - Lookup results appear as cards under the hint. The newest is open and an older one shows only its
   title; click a title to open or close it. × clears one card and Esc clears them all.
 

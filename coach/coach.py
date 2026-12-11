@@ -31,6 +31,7 @@ STATE = Path(os.environ.get("COACH_STATE") or Path.home() / ".local/state/meetsc
 PREFIX = os.environ.get("COACH_STATE_PREFIX", "")
 SCRIBE_DIR = STATE / f"{PREFIX}dir"
 PAUSED = STATE / f"{PREFIX}paused"
+MEETSCRIBE = os.environ.get("COACH_MEETSCRIBE") or shutil.which("meetscribe") or str(Path.home() / ".local/bin/meetscribe")
 SESSIONS = Path(os.environ.get("COACH_SESSIONS") or Path.home() / ".call-coach/sessions")
 
 HINT_SYSTEM = """I am on a live call right now and you are my coach, standing next to me. I need guidance, \
@@ -385,8 +386,11 @@ class Coach:
     def state(self):
         with self.lock:
             only_mic = self.status == "listening" and self.lines and not self.two_sided
+            paused = PAUSED.exists()
             return {
-                "status": self.status + (" · only your mic so far" if only_mic else "") + self.note,
+                "paused": paused,
+                "status": "paused · nothing is being captured" if paused
+                          else self.status + (" · only your mic so far" if only_mic else "") + self.note,
                 "hints": self.shown[-3:],
                 "answers": self.answers[-2:],
                 "ask": [{"text": q, "done": i in self.done} for i, q in enumerate(self.questions, 1)],
@@ -479,6 +483,11 @@ class Coach:
         with self.lock:
             self.forced = True
             self.want("space")
+
+    def set_paused(self, paused):
+        """The page's Pause button does what the menu's does: the recording stops until you resume."""
+        subprocess.run([MEETSCRIBE, "pause" if paused else "resume"], capture_output=True, timeout=10)
+        self.publish()
 
     def ask(self, question):
         with self.lock:
@@ -663,8 +672,12 @@ class Coach:
     def screen_loop(self):
         shot = Path(tempfile.mkdtemp(prefix="coach-screen-")) / "screen.jpg"
         folder, screens = None, Screens()
+        paused = PAUSED.exists()
         while True:
             time.sleep(1)
+            if PAUSED.exists() != paused:  # paused or resumed from the menu
+                paused = not paused
+                self.publish()
             audio = self.audio
             # Starts while the speech models are still loading. "Pause" stops the screen too.
             if self.status not in ("loading", "listening") or not audio or PAUSED.exists():
@@ -856,10 +869,12 @@ def serve(coach, port):
 
         def do_POST(self):
             # The custom header forces a CORS preflight, so other sites can't press the button.
-            if not self.local() or self.path not in ("/now", "/ask") or not self.headers.get("X-Coach"):
+            if not self.local() or self.path not in ("/now", "/ask", "/pause", "/resume") or not self.headers.get("X-Coach"):
                 return self.send_error(403)
             if self.path == "/now":
                 coach.force()
+            elif self.path in ("/pause", "/resume"):
+                coach.set_paused(self.path == "/pause")
             else:
                 length = min(int(self.headers.get("Content-Length") or 0), 2000)
                 question = self.rfile.read(length).decode(errors="replace").strip()

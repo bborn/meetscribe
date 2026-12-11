@@ -6,8 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import coach as coach_module  # noqa: E402
 from practice import Page, persona_from  # noqa: E402
 from coach import (Coach, Screens, brief_questions, lookup_flags, parse_hint, plain, strip_echo,  # noqa: E402
                    transcript)
@@ -294,6 +296,29 @@ class HintTest(unittest.TestCase):
                          "- $49 a seat (pricing)")
         self.assertEqual(plain("- Yes, see https://example.com/help"), "- Yes, see")
         self.assertEqual(plain("- Yes (/home/me/help/reports.md), 24/7"), "- Yes (reports.md), 24/7")
+
+
+class PauseTest(unittest.TestCase):
+    def test_the_page_follows_the_recorders_pause(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp, "paused")
+            with mock.patch.object(coach_module, "PAUSED", marker):
+                c = coach()
+                self.assertFalse(c.state()["paused"])
+                marker.touch()
+                self.assertTrue(c.state()["paused"])
+                self.assertIn("paused", c.state()["status"])
+
+    def test_the_button_pauses_and_resumes_the_recorder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp, "meetscribe")
+            fake.write_text(f"#!/bin/sh\necho $1 >> {tmp}/calls\n")
+            fake.chmod(0o755)
+            with mock.patch.object(coach_module, "MEETSCRIBE", str(fake)):
+                c = coach()
+                c.set_paused(True)
+                c.set_paused(False)
+            self.assertEqual(Path(tmp, "calls").read_text().split(), ["pause", "resume"])
 
 
 @unittest.skipUnless(Path("/bin/zsh").exists(), "menubar.sh needs zsh")
