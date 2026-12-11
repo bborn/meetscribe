@@ -37,7 +37,11 @@ case "$1" in
       echo "Quit coach | bash='$SELF' param1=quit terminal=false refresh=true"
       exit
     fi
-    recording && echo "🎧  Turn on coach" || echo "🎧  Start recording with coach"
+    # A parent item needs an action of its own (refresh=true does nothing else),
+    # or SwiftBar disables it when it redraws the line in an existing menu.
+    label="Start recording with coach"
+    recording && label="Turn on coach"
+    echo "🎧  $label | refresh=true"
     echo "--No brief | bash='$SELF' param1=start terminal=false refresh=true"
     briefs=("$BRIEFS"/*.md(N.om))  # newest first
     for brief in ${briefs[1,8]}; do
@@ -47,7 +51,7 @@ case "$1" in
     echo "--New brief… | bash='$SELF' param1=new terminal=false refresh=true"
     (( $#briefs )) && echo "--Open briefs folder | bash=open param1=\"$BRIEFS\" terminal=false"
     if ! recording; then
-      echo "🎭  Practice call"
+      echo "🎭  Practice call | refresh=true"
       echo "--No brief | bash='$SELF' param1=practice terminal=false refresh=true"
       for brief in ${briefs[1,8]}; do
         echo "--${brief:t:r} | bash='$SELF' param1=practice param2=\"$brief\" terminal=false refresh=true"

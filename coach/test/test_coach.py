@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -274,6 +276,28 @@ class HintTest(unittest.TestCase):
                          "- $49 a seat (pricing)")
         self.assertEqual(plain("- Yes, see https://example.com/help"), "- Yes, see")
         self.assertEqual(plain("- Yes (/home/me/help/reports.md), 24/7"), "- Yes (reports.md), 24/7")
+
+
+@unittest.skipUnless(Path("/bin/zsh").exists(), "menubar.sh needs zsh")
+class MenuTest(unittest.TestCase):
+    def menu(self, recording):
+        with tempfile.TemporaryDirectory() as tmp:
+            if recording:
+                Path(tmp, "pid").write_text(str(os.getpid()))
+            env = {"HOME": tmp, "PATH": "/usr/bin:/bin", "COACH_STATE": tmp,
+                   "COACH_CONFIG": "/dev/null", "COACH_BRIEFS": tmp}
+            return subprocess.run(["/bin/zsh", str(ROOT / "menubar.sh"), "menu"], env=env,
+                                  capture_output=True, text=True, check=True).stdout.splitlines()
+
+    def test_items_with_a_submenu_have_an_action(self):
+        # SwiftBar disables an item it redraws unless the item has an action of its own.
+        for recording in (False, True):
+            lines = self.menu(recording)
+            parents = [line for line, child in zip(lines, lines[1:])
+                       if child.startswith("--") and not line.startswith("-")]
+            self.assertTrue(parents)
+            for line in parents:
+                self.assertRegex(line, r"\| .*(bash=|href=|refresh=true)")
 
 
 if __name__ == "__main__":
