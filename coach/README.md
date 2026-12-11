@@ -48,11 +48,13 @@ transcript.
   `nothing new right now`.
 - While you do the talking, as in a demo, the coach checks in about once a minute.
 - When the call sounds like it is ending, the unanswered brief questions fill the top of the page.
-  Esc hides them.
+  Esc hides them (after clearing any lookup cards).
 - Until a sentence comes through the computer's audio, the page says `only your mic so far` and
   the coach takes the mic as both of you, so it works with someone in the room. If you see that
   during a video call, the computer's audio isn't being captured.
 - `/` lets you type the coach a question.
+- Lookup results appear as cards under the hint. The newest is open and an older one shows only its
+  title; click a title to open or close it. × clears one card and Esc clears them all.
 
 From a terminal: `meetscribe-coach start [path/to/brief.md]`.
 

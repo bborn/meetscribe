@@ -12,10 +12,16 @@
   #now b { color: #ffd45c; }
   #now li { font-size: clamp(24px, min(2.6vw, 3.8vh), 40px); color: #c9ced5; margin-top: 12px; list-style: none; }
   .old { color: #666d76; font-size: 24px; margin-top: 22px; }
-  #answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; }
+  #answers { display: flex; flex-direction: column; gap: 10px; }
   #answers:empty { display: none; }
   #answers > div { background: #172130; border-radius: 14px; padding: 14px 18px; white-space: pre-wrap; font-size: 21px; }
-  #answers small { display: block; color: #8fb4e8; font-size: 18px; margin-bottom: 6px; }
+  #answers header { align-items: center; gap: 14px; }
+  #answers small { color: #8fb4e8; font-size: 18px; }
+  #answers button { background: none; border: 0; color: #8fb4e8; font-size: 28px; line-height: 1; padding: 0 4px; cursor: pointer; }
+  #answers header + div { margin-top: 6px; }
+  #answers .shut { padding: 8px 18px; }
+  #answers .shut header { cursor: pointer; }
+  #answers .shut header + div { display: none; }
   #ask { display: flex; flex-wrap: wrap; gap: 10px; }
   #ask span { border: 1px solid #3a4048; border-radius: 99px; padding: 6px 16px; font-size: 20px; }
   #ask span.done { color: #565d66; text-decoration: line-through; border-color: #23272d; }
@@ -28,7 +34,7 @@
   #q { background: transparent; color: inherit; font: inherit; border: 1px solid #2c323a; border-radius: 10px; padding: 8px 16px; }
   #q:focus { outline: none; border-color: #8fb4e8; }
 </style>
-<header><span id="status">connecting</span><span>space = hint now &nbsp;·&nbsp; / = ask</span></header>
+<header><span id="status">connecting</span><span>space = hint now &nbsp;·&nbsp; / = ask &nbsp;·&nbsp; Esc = clear</span></header>
 <div id="wrap"></div>
 <main><div id="now"></div><div id="older"></div></main>
 <div id="answers"></div>
@@ -45,6 +51,27 @@
     return node;
   };
   let nothing = 0, hideWrap = false;
+  // Lookup cards: only the newest starts open, and any card can be cleared.
+  let answers = [], drawn = "";
+  const cleared = new Set(), toggled = new Set();
+  const drawAnswers = () => {
+    const shown = answers.filter((a) => !cleared.has(a.id));
+    // Redrawn only on a change, so a click is never lost to the next update.
+    const key = JSON.stringify([shown, [...toggled], answers.at(-1)?.id]);
+    if (key === drawn) return;
+    drawn = key;
+    $("answers").replaceChildren(...shown.map((a) => {
+      const open = (a.id === answers.at(-1).id) !== toggled.has(a.id);
+      const card = document.createElement("div"), head = document.createElement("header"), x = el("button", "×");
+      card.className = open ? "" : "shut";
+      x.title = "Clear (Esc clears them all)";
+      x.onclick = (event) => { event.stopPropagation(); cleared.add(a.id); drawAnswers(); };
+      head.onclick = () => { if (!toggled.delete(a.id)) toggled.add(a.id); drawAnswers(); };
+      head.append(el("small", a.question), x);
+      card.append(head, el("div", a.text));
+      return card;
+    }));
+  };
   const events = new EventSource("/events");
   events.onerror = () => { $("status").textContent = "coach is not running"; };
   events.onmessage = (event) => {
@@ -61,11 +88,8 @@
     const [latest, ...older] = [...state.hints].reverse();
     $("now").replaceChildren(...(latest ? [el("div", latest.say, "say"), ...latest.points.map((p) => el("li", p))] : []));
     $("older").replaceChildren(...older.map((h) => el("div", h.say, "old")));
-    $("answers").replaceChildren(...state.answers.map((a) => {
-      const card = document.createElement("div");
-      card.append(el("small", a.question), el("div", a.text));
-      return card;
-    }));
+    answers = state.answers;
+    drawAnswers();
     $("ask").replaceChildren(...(wrap.length ? [] : state.ask).map((q) => el("span", q.text, q.done ? "done" : "")));
     $("lines").replaceChildren(...state.lines.map((l) => el("div", `${l.who}: ${l.text}`)));
   };
@@ -75,8 +99,14 @@
       if (event.key === "Enter" && $("q").value.trim()) { post("/ask", $("q").value.trim()); $("q").value = ""; $("q").blur(); }
       if (event.key === "Escape") $("q").blur();
     } else if (event.key === "Escape") {
-      hideWrap = true;
-      $("wrap").replaceChildren();
+      // Lookup cards go first; with none left, the wrap-up card.
+      if (answers.some((a) => !cleared.has(a.id))) {
+        answers.forEach((a) => cleared.add(a.id));
+        drawAnswers();
+      } else {
+        hideWrap = true;
+        $("wrap").replaceChildren();
+      }
     } else if (event.key === "/") {
       event.preventDefault();
       $("q").focus();
