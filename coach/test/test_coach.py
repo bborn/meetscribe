@@ -167,6 +167,24 @@ class ScreensTest(unittest.TestCase):
         samples = [window for window in windows for _ in range(2)]  # two seconds on each
         self.assertEqual(sum(self.run_through(Screens(), samples)), 4)
 
+    def test_scrolling_a_page_keeps_it_once(self):
+        text = [f"paragraph{i} about{i} creators{i} reports{i} sponsors{i} deliverables{i}" for i in range(6)]
+        top, scrolled = (self.page(10), text, 0), (self.page(10, range(30, 72)), text[2:] + ["footer links terms"], 0)
+        self.assertEqual(self.run_through(Screens(), [top] * 2 + [scrolled] * 2), [False, True, False, False])
+
+    def test_the_menu_bar_is_not_a_reason_to_keep_a_screen(self):
+        chrome = "File Edit View History Bookmarks Profiles Window Help Calendar Mail Notes Drive Slack Terminal"
+        pages = [([chrome, f"first{n} second{n} third{n} fourth{n} fifth{n} sixth{n} seventh{n} eighth{n} "
+                           f"ninth{n} tenth{n} eleventh{n} twelfth{n} thirteenth{n} fourteenth{n}"], n)
+                 for n in range(8)]
+        samples = [(self.page(10 + n * 30), lines, 0) for lines, n in pages for _ in range(2)]
+        self.assertEqual(sum(self.run_through(Screens(), samples)), 8)  # each is a different page
+        again = [(self.page(10 + 7 * 30), [chrome, "first7 second7 third7 fourth7 fifth7 sixth7 seventh7 eighth7 "
+                                        "ninth7 tenth7 eleventh7 twelfth7 thirteenth7 fourteenth7"], 0)] * 2
+        screens = Screens()
+        self.run_through(screens, samples)
+        self.assertEqual(self.run_through(screens, again), [False, False])
+
     def test_an_unchanged_screen_is_read_once(self):
         screens, reads = Screens(), []
         for _ in range(6):

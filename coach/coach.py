@@ -55,7 +55,10 @@ or a stock question, reply NOOP.
 
 Reply with exactly NOOP unless something is worth interrupting me for: a question I should answer, a \
 question I should ask, an objection, a buying signal, a theme to pick up, or a fact from the brief that \
-matters right now. Small talk and logistics are NOOP. Never repeat or reword an earlier hint, and never \
+matters right now. Stay on what the call is for: the brief says what that is, and with no brief it is the \
+work we turn out to be discussing. Everything else is NOOP however helpful a line could sound: greetings, \
+banter, health, family, home, travel, weather, weekend plans, logistics, and anything about this coach \
+or how it works. Never give medical or other personal advice. Never repeat or reword an earlier hint, and never \
 raise something that has been asked, answered or agreed: if that is all there is to say, reply NOOP. While they are \
 still mid-thought, NOOP unless the point is new; never tell me to listen or let them finish. Most \
 messages should be NOOP: a good coach speaks a few times in five minutes, not every sentence. When I \
@@ -190,7 +193,8 @@ WRAP = re.compile(r"conscious of (your |the )?time|before we (wrap|go|hop|jump)|
 WALKTHROUGH = ("I have been doing the talking for a while. Speak up only if I got something wrong, I am "
                "skipping something that matters here, or there is a question to put to them now. Otherwise NOOP.")
 SPACE = ("I pressed space for help. Give me the most useful thing you have not given me yet: an open question, "
-         "something I promised, or a point from the latest lines. If it has all been said or settled, reply NOOP.")
+         "something I promised, or a point from the latest lines. If it has all been said or settled, or the talk is "
+         "still off the point of the call, reply NOOP.")
 
 
 def stamp(seconds):
@@ -257,8 +261,16 @@ class Screens:
             return False  # people on a call, with nothing much to read
         if not self.kept and len(found) < 5:
             return False
-        for other, seen in self.kept[-60:]:
-            if len(found - seen) / max(len(found), 1) < 0.2 and moved(other) < 0.03:
+        recent = self.kept[-15:]
+        # Words on most recent screens are the menu bar and tab titles, not what this screen is about.
+        common = {w for w in found if sum(w in seen for _, seen in recent) >= 0.4 * len(recent)} if len(recent) >= 5 else set()
+        fresh = found - common
+        for other, seen in recent:
+            if len(fresh) < 12:  # a whiteboard, a photo: compare the pictures
+                same = moved(other) < 0.03
+            else:  # a page scrolled or resized has the same words
+                same = len(fresh - seen) / len(fresh) < 0.3
+            if same:
                 return False  # we have this one
         self.kept.append((thumb, found))
         return True

@@ -15,8 +15,8 @@ Once the coach is installed, **every** recording gets these, with or without hin
 - `transcript.txt` is written while you talk, so it is ready as soon as you stop. If the live
   transcriber fails, meetscribe transcribes the audio afterwards as it did before.
 - `screens/` gets a picture of your main display each time something on it changes and settles: a
-  new page, a scroll, a drawing. Video, a grid of faces on a call and screens already saved are
-  skipped. The transcript says where each one belongs, e.g. `(screen: screens/012m40s.jpg)`.
+  new page or a drawing. Video, a grid of faces on a call, and a page whose text matches one of the last
+  fifteen saved (a scroll, say) are skipped. The transcript says where each one belongs, e.g. `(screen: screens/012m40s.jpg)`.
 
 The screenshots stay on your Mac and show whatever is on that display. **Pause** stops them. Add
 `--no-screen` to `COACH_ARGS` to turn them off. They need the Screen Recording permission
